@@ -14,22 +14,45 @@ public class DamaView extends GLSurfaceView {
         super(context);
         game = new DamaGame();
         renderer = new DamaGLRenderer(game);
-        setEGLContextClientVersion(2);
-        setRenderer(renderer);
-        setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        init();
     }
 
     public DamaView(Context context, AttributeSet attrs) {
         super(context, attrs);
         game = new DamaGame();
         renderer = new DamaGLRenderer(game);
+        init();
+    }
+
+    private void init() {
         setEGLContextClientVersion(2);
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        
+        game.setMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
+            renderer.animateMove(fromRow, fromCol, toRow, toCol, piece);
+        });
+    }
+
+    public DamaGame getGame() {
+        return game;
     }
 
     public void startGame() {
         renderer.startGameAnimation();
+    }
+
+    public void restartGame() {
+        game.resetBoard();
+        renderer.startGameAnimation();
+    }
+
+    public void animateMove(int fromRow, int fromCol, int toRow, int toCol, int piece) {
+        renderer.animateMove(fromRow, fromCol, toRow, toCol, piece);
+    }
+
+    public DamaGLRenderer getRenderer() {
+        return renderer;
     }
 
     @Override

@@ -22,6 +22,26 @@ public class DamaGame {
         resetBoard();
     }
 
+    private CapturedPieceListener capturedPieceListener;
+
+    private GameOverListener gameOverListener;
+
+    public interface CapturedPieceListener {
+        void onPieceCaptured(int row, int col, int piece);
+    }
+
+    public interface GameOverListener {
+        void onGameOver(int winner);
+    }
+
+    public void setCapturedPieceListener(CapturedPieceListener listener) {
+        this.capturedPieceListener = listener;
+    }
+
+    public void setGameOverListener(GameOverListener listener) {
+        this.gameOverListener = listener;
+    }
+
     public void resetBoard() {
         for (int r = 0; r < boardSize; r++) {
             for (int c = 0; c < boardSize; c++) {
@@ -120,7 +140,11 @@ public class DamaGame {
     }
 
     private void executeMove(int fromRow, int fromCol, int toRow, int toCol) {
-        board[toRow][toCol] = board[fromRow][fromCol];
+        int piece = board[fromRow][fromCol];
+        if (moveListener != null) {
+            moveListener.onMove(fromRow, fromCol, toRow, toCol, piece);
+        }
+        board[toRow][toCol] = piece;
         board[fromRow][fromCol] = EMPTY;
         promoteIfNecessary(toRow, toCol);
         forcedPieceRow = -1;
@@ -129,16 +153,30 @@ public class DamaGame {
     }
 
     private void executeCapture(int fromRow, int fromCol, int toRow, int toCol, int capRow, int capCol) {
-        board[toRow][toCol] = board[fromRow][fromCol];
+        int piece = board[fromRow][fromCol];
+        if (moveListener != null) {
+            moveListener.onMove(fromRow, fromCol, toRow, toCol, piece);
+        }
+        int capturedPiece = board[capRow][capCol];
+        board[toRow][toCol] = piece;
         board[fromRow][fromCol] = EMPTY;
         board[capRow][capCol] = EMPTY;
-        promoteIfNecessary(toRow, toCol);
+        
+        if (capturedPieceListener != null) {
+            capturedPieceListener.onPieceCaptured(capRow, capCol, capturedPiece);
+        }
+
+        boolean promoted = promoteIfNecessary(toRow, toCol);
 
         // Check for multi-capture
-        if (canCaptureMore(toRow, toCol)) {
+        if (!promoted && canCaptureMore(toRow, toCol)) {
             mustCapture = true;
             forcedPieceRow = toRow;
             forcedPieceCol = toCol;
+            // Notify that it's still the same player's turn but a move happened
+            if (turnChangeListener != null) {
+                turnChangeListener.onTurnChanged(currentPlayer);
+            }
         } else {
             forcedPieceRow = -1;
             forcedPieceCol = -1;
@@ -146,14 +184,202 @@ public class DamaGame {
         }
     }
 
-    private void promoteIfNecessary(int row, int col) {
-        if (board[row][col] == RED_PIECE && row == 0) board[row][col] = RED_DAMA;
-        if (board[row][col] == BLUE_PIECE && row == boardSize - 1) board[row][col] = BLUE_DAMA;
+    private boolean promoteIfNecessary(int row, int col) {
+        if (board[row][col] == RED_PIECE && row == 0) {
+            board[row][col] = RED_DAMA;
+            return true;
+        }
+        if (board[row][col] == BLUE_PIECE && row == boardSize - 1) {
+            board[row][col] = BLUE_DAMA;
+            return true;
+        }
+        return false;
+    }
+
+    public interface TurnChangeListener {
+        void onTurnChanged(int currentPlayer);
+    }
+
+    public interface MoveListener {
+        void onMove(int fromRow, int fromCol, int toRow, int toCol, int piece);
+    }
+
+    private TurnChangeListener turnChangeListener;
+    private MoveListener moveListener;
+
+    public void setTurnChangeListener(TurnChangeListener listener) {
+        this.turnChangeListener = listener;
+    }
+
+    public void setMoveListener(MoveListener listener) {
+        this.moveListener = listener;
     }
 
     private void switchTurn() {
         currentPlayer = (currentPlayer == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
         checkIfMustCapture();
+        checkGameOver();
+        if (turnChangeListener != null) {
+            turnChangeListener.onTurnChanged(currentPlayer);
+        }
+    }
+
+    public List<Move> getAllValidMoves(int player) {
+        List<Move> moves = new ArrayList<>();
+
+        // If a specific piece is forced to move (multi-capture)
+        if (forcedPieceRow != -1 && forcedPieceCol != -1) {
+            if (isPlayerPiece(board[forcedPieceRow][forcedPieceCol], player)) {
+                moves.addAll(getCapturesForPiece(forcedPieceRow, forcedPieceCol));
+            }
+            return moves;
+        }
+
+        boolean playerMustCapture = false;
+
+        // First check if any piece MUST capture
+        for (int r = 0; r < boardSize; r++) {
+            for (int c = 0; c < boardSize; c++) {
+                if (isPlayerPiece(board[r][c], player) && canCaptureMore(r, c)) {
+                    playerMustCapture = true;
+                    break;
+                }
+            }
+            if (playerMustCapture) break;
+        }
+
+        for (int r = 0; r < boardSize; r++) {
+            for (int c = 0; c < boardSize; c++) {
+                if (isPlayerPiece(board[r][c], player)) {
+                    if (playerMustCapture) {
+                        moves.addAll(getCapturesForPiece(r, c));
+                    } else {
+                        moves.addAll(getNormalMovesForPiece(r, c));
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
+    private List<Move> getNormalMovesForPiece(int r, int c) {
+        List<Move> moves = new ArrayList<>();
+        int piece = board[r][c];
+        int[][] dirs;
+        if (piece == RED_PIECE) dirs = new int[][]{{-1, -1}, {-1, 1}};
+        else if (piece == BLUE_PIECE) dirs = new int[][]{{1, -1}, {1, 1}};
+        else dirs = new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+        for (int[] d : dirs) {
+            if (piece == RED_DAMA || piece == BLUE_DAMA) {
+                for (int i = 1; i < boardSize; i++) {
+                    int nr = r + d[0] * i;
+                    int nc = c + d[1] * i;
+                    if (isValidCoord(nr, nc) && board[nr][nc] == EMPTY) {
+                        moves.add(new Move(r, c, nr, nc));
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                int nr = r + d[0];
+                int nc = c + d[1];
+                if (isValidCoord(nr, nc) && board[nr][nc] == EMPTY) {
+                    moves.add(new Move(r, c, nr, nc));
+                }
+            }
+        }
+        return moves;
+    }
+
+    private List<Move> getCapturesForPiece(int r, int c) {
+        List<Move> moves = new ArrayList<>();
+        int piece = board[r][c];
+        int[][] dirs = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+        for (int[] d : dirs) {
+            if (piece == RED_DAMA || piece == BLUE_DAMA) {
+                for (int dist = 1; dist < boardSize - 1; dist++) {
+                    int midR = r + dist * d[0];
+                    int midC = c + dist * d[1];
+                    if (!isValidCoord(midR, midC)) break;
+
+                    if (board[midR][midC] != EMPTY) {
+                        if (!isPlayerPiece(board[midR][midC], currentPlayer)) {
+                            // Found an enemy piece, check all subsequent empty squares
+                            for (int nextDist = dist + 1; nextDist < boardSize; nextDist++) {
+                                int endR = r + nextDist * d[0];
+                                int endC = c + nextDist * d[1];
+                                if (isValidCoord(endR, endC) && board[endR][endC] == EMPTY) {
+                                    moves.add(new Move(r, c, endR, endC));
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        break; // Blocked by own piece or end of capture search on this diagonal
+                    }
+                }
+            } else {
+                int midR = r + d[0];
+                int midC = c + d[1];
+                int endR = r + 2 * d[0];
+                int endC = c + 2 * d[1];
+                if (isValidCoord(endR, endC)) {
+                    int midPiece = board[midR][midC];
+                    if (midPiece != EMPTY && !isPlayerPiece(midPiece, currentPlayer) && board[endR][endC] == EMPTY) {
+                        moves.add(new Move(r, c, endR, endC));
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
+    public static class Move {
+        public int fromRow, fromCol, toRow, toCol;
+        public Move(int fr, int fc, int tr, int tc) {
+            fromRow = fr; fromCol = fc; toRow = tr; toCol = tc;
+        }
+    }
+
+    private void checkGameOver() {
+        boolean canMove = false;
+        for (int r = 0; r < boardSize; r++) {
+            for (int c = 0; c < boardSize; c++) {
+                if (isPlayerPiece(board[r][c], currentPlayer)) {
+                    if (canPieceMoveOrCapture(r, c)) {
+                        canMove = true;
+                        break;
+                    }
+                }
+            }
+            if (canMove) break;
+        }
+
+        if (!canMove) {
+            int winner = (currentPlayer == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
+            if (gameOverListener != null) {
+                gameOverListener.onGameOver(winner);
+            }
+        }
+    }
+
+    private boolean canPieceMoveOrCapture(int r, int c) {
+        if (canCaptureMore(r, c)) return true;
+        
+        int piece = board[r][c];
+        int[][] dirs;
+        if (piece == RED_PIECE) dirs = new int[][]{{-1, -1}, {-1, 1}};
+        else if (piece == BLUE_PIECE) dirs = new int[][]{{1, -1}, {1, 1}};
+        else dirs = new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+        for (int[] d : dirs) {
+            int nr = r + d[0];
+            int nc = c + d[1];
+            if (isValidCoord(nr, nc) && board[nr][nc] == EMPTY) return true;
+        }
+        return false;
     }
 
     private boolean isPlayerPiece(int piece, int player) {
@@ -196,14 +422,16 @@ public class DamaGame {
                  for (int dist = 1; dist < boardSize - 1; dist++) {
                      int midR = row + dist * d[0];
                      int midC = col + dist * d[1];
-                     int endR = row + (dist + 1) * d[0];
-                     int endC = col + (dist + 1) * d[1];
                      
-                     if (!isValidCoord(endR, endC)) break;
+                     if (!isValidCoord(midR, midC)) break;
                      
                      if (board[midR][midC] != EMPTY) {
-                         if (!isPlayerPiece(board[midR][midC], currentPlayer) && board[endR][endC] == EMPTY) {
-                             return true;
+                         if (!isPlayerPiece(board[midR][midC], currentPlayer)) {
+                             int endR = row + (dist + 1) * d[0];
+                             int endC = col + (dist + 1) * d[1];
+                             if (isValidCoord(endR, endC) && board[endR][endC] == EMPTY) {
+                                 return true;
+                             }
                          }
                          break; // Blocked by own piece or already found one enemy
                      }
