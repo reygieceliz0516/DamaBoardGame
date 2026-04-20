@@ -67,6 +67,23 @@ public class DamaGame {
         checkIfMustCapture();
     }
 
+    /**
+     * Creates a deep copy of the current game state for AI simulation.
+     */
+    public DamaGame copy() {
+        DamaGame newGame = new DamaGame();
+        newGame.boardSize = this.boardSize;
+        newGame.currentPlayer = this.currentPlayer;
+        newGame.mustCapture = this.mustCapture;
+        newGame.forcedPieceRow = this.forcedPieceRow;
+        newGame.forcedPieceCol = this.forcedPieceCol;
+        newGame.bottomPiece = this.bottomPiece;
+        for (int r = 0; r < boardSize; r++) {
+            System.arraycopy(this.board[r], 0, newGame.board[r], 0, boardSize);
+        }
+        return newGame;
+    }
+
     private boolean isBottomPiece(int piece) {
         return isPlayerPiece(piece, bottomPiece);
     }

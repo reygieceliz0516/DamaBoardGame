@@ -233,54 +233,168 @@ public class MainActivity extends AppCompatActivity {
         if (moves.isEmpty()) return null;
 
         if (difficulty == Difficulty.EASY) {
-            // Pick a random move, but prefer captures if they exist (enforced by game rules anyway)
             return moves.get((int) (Math.random() * moves.size()));
         }
 
         if (difficulty == Difficulty.NORMAL) {
-            // Simple heuristic: pick move that leads to a capture or promotion, otherwise random
-            Collections.shuffle(moves);
-            return moves.get(0); // For now just shuffle, but could be improved
+            // NORMAL: Greedy - pick the best immediate move
+            DamaGame.Move bestMove = null;
+            int bestValue = Integer.MIN_VALUE;
+            Collections.shuffle(moves); // Add variety to greedy choices
+            for (DamaGame.Move move : moves) {
+                int val = evaluateMoveHeuristic(game, move, player);
+                if (val > bestValue) {
+                    bestValue = val;
+                    bestMove = move;
+                }
+            }
+            return bestMove;
         }
 
-        // HARD: Minimax with alpha-beta pruning
-        return getBestMoveMinimax(game, player, 4); // Depth 4 for "Pro" feel
+        // HARD: Minimax with depth 8
+        return getBestMoveMinimax(game, player, 8);
     }
 
     private DamaGame.Move getBestMoveMinimax(DamaGame game, int player, int depth) {
         List<DamaGame.Move> moves = game.getAllValidMoves(player);
+        if (moves.isEmpty()) return null;
+
         DamaGame.Move bestMove = null;
         int bestValue = Integer.MIN_VALUE;
+        int alpha = Integer.MIN_VALUE;
+        int beta = Integer.MAX_VALUE;
+
+        Collections.shuffle(moves); // Randomize equal value moves
 
         for (DamaGame.Move move : moves) {
-            // Clone board or simulate (here we just use a heuristic for simplicity since we can't easily deep clone DamaGame)
-            // For a truly "Pro" AI, we'd need a way to simulate moves.
-            // Let's implement a strong heuristic-based search.
-            int moveValue = evaluateMove(game, move, player);
-            if (moveValue > bestValue) {
-                bestValue = moveValue;
+            DamaGame simGame = game.copy();
+            simGame.movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);
+            
+            // If the turn didn't change, the same player moves again (multi-capture)
+            int nextPlayer = simGame.getCurrentPlayer();
+            int value;
+            if (nextPlayer == player) {
+                value = minimax(simGame, depth, alpha, beta, true, player);
+            } else {
+                value = minimax(simGame, depth - 1, alpha, beta, false, player);
+            }
+
+            if (value > bestValue) {
+                bestValue = value;
                 bestMove = move;
             }
+            alpha = Math.max(alpha, bestValue);
         }
         return bestMove;
     }
 
-    private int evaluateMove(DamaGame game, DamaGame.Move move, int player) {
+    private int minimax(DamaGame game, int depth, int alpha, int beta, boolean isMaximizing, int aiColor) {
+        if (depth == 0) {
+            return evaluateBoard(game, aiColor);
+        }
+
+        int currentPlayer = game.getCurrentPlayer();
+        List<DamaGame.Move> moves = game.getAllValidMoves(currentPlayer);
+
+        if (moves.isEmpty()) {
+            // Game over state in simulation
+            return (currentPlayer == aiColor) ? -10000 : 10000;
+        }
+
+        if (isMaximizing) {
+            int maxEval = Integer.MIN_VALUE;
+            for (DamaGame.Move move : moves) {
+                DamaGame simGame = game.copy();
+                simGame.movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);
+                
+                int eval;
+                if (simGame.getCurrentPlayer() == currentPlayer) {
+                    eval = minimax(simGame, depth, alpha, beta, true, aiColor);
+                } else {
+                    eval = minimax(simGame, depth - 1, alpha, beta, false, aiColor);
+                }
+                maxEval = Math.max(maxEval, eval);
+                alpha = Math.max(alpha, eval);
+                if (beta <= alpha) break;
+            }
+            return maxEval;
+        } else {
+            int minEval = Integer.MAX_VALUE;
+            for (DamaGame.Move move : moves) {
+                DamaGame simGame = game.copy();
+                simGame.movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);
+
+                int eval;
+                if (simGame.getCurrentPlayer() == currentPlayer) {
+                    eval = minimax(simGame, depth, alpha, beta, false, aiColor);
+                } else {
+                    eval = minimax(simGame, depth - 1, alpha, beta, true, aiColor);
+                }
+                minEval = Math.min(minEval, eval);
+                beta = Math.min(beta, eval);
+                if (beta <= alpha) break;
+            }
+            return minEval;
+        }
+    }
+
+    private int evaluateBoard(DamaGame game, int aiColor) {
         int score = 0;
-        int piece = game.getPiece(move.fromRow, move.fromCol);
+        int aiPiecesCount = 0;
+        int enemyPiecesCount = 0;
+
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                int piece = game.getPiece(r, c);
+                if (piece == DamaGame.EMPTY) continue;
+
+                boolean isAI = (aiColor == DamaGame.RED_PIECE) ? 
+                    (piece == DamaGame.RED_PIECE || piece == DamaGame.RED_DAMA) :
+                    (piece == DamaGame.BLUE_PIECE || piece == DamaGame.BLUE_DAMA);
+                
+                boolean isDama = (piece == DamaGame.RED_DAMA || piece == DamaGame.BLUE_DAMA);
+
+                int val = isDama ? 100 : 20; 
+                
+                if (!isDama) {
+                    // Reward advancement
+                    int rowProgress = (aiColor == DamaGame.RED_PIECE) ? (7 - r) : r;
+                    val += rowProgress;
+                    
+                    // Reward keeping pieces in back row (defensive)
+                    if (aiColor == DamaGame.RED_PIECE && r == 7) val += 5;
+                    if (aiColor == DamaGame.BLUE_PIECE && r == 0) val += 5;
+                }
+                
+                // Reward center control
+                if (c >= 2 && c <= 5 && r >= 2 && r <= 5) {
+                    val += 3;
+                }
+
+                if (isAI) {
+                    score += val;
+                    aiPiecesCount++;
+                } else {
+                    score -= val;
+                    enemyPiecesCount++;
+                }
+            }
+        }
         
-        // Capture is good
+        // Bonus for material advantage
+        score += (aiPiecesCount - enemyPiecesCount) * 15;
+
+        return score;
+    }
+
+    private int evaluateMoveHeuristic(DamaGame game, DamaGame.Move move, int player) {
+        int score = 0;
+        // Immediate capture bonus
         if (Math.abs(move.fromRow - move.toRow) > 1) score += 100;
         
-        // Promotion is very good
+        // Promotion bonus
         if (player == DamaGame.RED_PIECE && move.toRow == 0) score += 50;
         if (player == DamaGame.BLUE_PIECE && move.toRow == 7) score += 50;
-        
-        // Prefer center of the board
-        score += (3 - Math.abs(3.5 - move.toCol));
-        
-        // Avoid edges if not safe
-        if (move.toCol == 0 || move.toCol == 7) score -= 10;
         
         return score;
     }
