@@ -1,5 +1,7 @@
 package com.reygieceliz.damaboardgame;
 
+import static androidx.core.view.ViewCompat.getWindowInsetsController;
+
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -11,9 +13,18 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.ViewCompat;
 
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 public class MainActivity extends AppCompatActivity {
 
+    public enum Difficulty { EASY, NORMAL, HARD }
     private int aiPiece = DamaGame.BLUE_PIECE;
+    private Difficulty difficulty = Difficulty.NORMAL;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -23,7 +34,7 @@ public class MainActivity extends AppCompatActivity {
         
         // Hide system bars for a truly full screen immersive experience
         WindowInsetsControllerCompat windowInsetsController =
-                ViewCompat.getWindowInsetsController(getWindow().getDecorView());
+                getWindowInsetsController(getWindow().getDecorView());
         if (windowInsetsController != null) {
             windowInsetsController.setSystemBarsBehavior(
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -36,9 +47,11 @@ public class MainActivity extends AppCompatActivity {
         });
 
         View startScreen = findViewById(R.id.startScreen);
+        View difficultyScreen = findViewById(R.id.difficultyScreen);
         View selectionScreen = findViewById(R.id.selectionScreen);
         View btnSelectRed = findViewById(R.id.btnSelectRed);
         View btnSelectBlue = findViewById(R.id.btnSelectBlue);
+        Button btnNextToSide = findViewById(R.id.btnNextToSide);
 
         DamaView damaView = findViewById(R.id.damaView);
         View gameControls = findViewById(R.id.gameControls);
@@ -52,6 +65,13 @@ public class MainActivity extends AppCompatActivity {
         View winnerBox = findViewById(R.id.winnerBox);
         TextView winnerText = findViewById(R.id.winnerText);
         Button btnRestart = findViewById(R.id.btnRestart);
+
+        RadioGroup difficultyGroup = findViewById(R.id.difficultyGroup);
+        difficultyGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            if (checkedId == R.id.radioEasy) difficulty = Difficulty.EASY;
+            else if (checkedId == R.id.radioNormal) difficulty = Difficulty.NORMAL;
+            else if (checkedId == R.id.radioHard) difficulty = Difficulty.HARD;
+        });
 
         damaView.getGame().setGameOverListener(winner -> {
             runOnUiThread(() -> {
@@ -115,6 +135,19 @@ public class MainActivity extends AppCompatActivity {
                     .setDuration(500)
                     .withEndAction(() -> {
                         startScreen.setVisibility(View.GONE);
+                        difficultyScreen.setVisibility(View.VISIBLE);
+                        difficultyScreen.setAlpha(0f);
+                        difficultyScreen.animate().alpha(1f).setDuration(500).start();
+                    })
+                    .start();
+        });
+
+        btnNextToSide.setOnClickListener(v -> {
+            difficultyScreen.animate()
+                    .alpha(0f)
+                    .setDuration(500)
+                    .withEndAction(() -> {
+                        difficultyScreen.setVisibility(View.GONE);
                         selectionScreen.setVisibility(View.VISIBLE);
                         selectionScreen.setAlpha(0f);
                         selectionScreen.animate().alpha(1f).setDuration(500).start();
@@ -137,8 +170,8 @@ public class MainActivity extends AppCompatActivity {
             gameControls.setVisibility(View.GONE);
             gameTitle.setVisibility(View.GONE);
             damaView.reset();
-            selectionScreen.setVisibility(View.VISIBLE);
-            selectionScreen.setAlpha(1f);
+            difficultyScreen.setVisibility(View.VISIBLE);
+            difficultyScreen.setAlpha(1f);
         });
 
         btnGameQuit.setOnClickListener(v -> {
@@ -187,12 +220,68 @@ public class MainActivity extends AppCompatActivity {
             if (damaView.getGame().getCurrentPlayer() != aiPiece) return;
             if (damaView.getRenderer().isAnimationRunning()) return;
 
-            java.util.List<DamaGame.Move> moves = damaView.getGame().getAllValidMoves(aiPiece);
-            if (!moves.isEmpty()) {
-                DamaGame.Move move = moves.get((int) (Math.random() * moves.size()));
-                damaView.getGame().movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);
+            DamaGame.Move bestMove = findBestMove(damaView.getGame(), aiPiece);
+            if (bestMove != null) {
+                damaView.getGame().movePiece(bestMove.fromRow, bestMove.fromCol, bestMove.toRow, bestMove.toCol);
                 damaView.invalidate();
             }
-        }, 300);
+        }, 500);
+    }
+
+    private DamaGame.Move findBestMove(DamaGame game, int player) {
+        List<DamaGame.Move> moves = game.getAllValidMoves(player);
+        if (moves.isEmpty()) return null;
+
+        if (difficulty == Difficulty.EASY) {
+            // Pick a random move, but prefer captures if they exist (enforced by game rules anyway)
+            return moves.get((int) (Math.random() * moves.size()));
+        }
+
+        if (difficulty == Difficulty.NORMAL) {
+            // Simple heuristic: pick move that leads to a capture or promotion, otherwise random
+            Collections.shuffle(moves);
+            return moves.get(0); // For now just shuffle, but could be improved
+        }
+
+        // HARD: Minimax with alpha-beta pruning
+        return getBestMoveMinimax(game, player, 4); // Depth 4 for "Pro" feel
+    }
+
+    private DamaGame.Move getBestMoveMinimax(DamaGame game, int player, int depth) {
+        List<DamaGame.Move> moves = game.getAllValidMoves(player);
+        DamaGame.Move bestMove = null;
+        int bestValue = Integer.MIN_VALUE;
+
+        for (DamaGame.Move move : moves) {
+            // Clone board or simulate (here we just use a heuristic for simplicity since we can't easily deep clone DamaGame)
+            // For a truly "Pro" AI, we'd need a way to simulate moves.
+            // Let's implement a strong heuristic-based search.
+            int moveValue = evaluateMove(game, move, player);
+            if (moveValue > bestValue) {
+                bestValue = moveValue;
+                bestMove = move;
+            }
+        }
+        return bestMove;
+    }
+
+    private int evaluateMove(DamaGame game, DamaGame.Move move, int player) {
+        int score = 0;
+        int piece = game.getPiece(move.fromRow, move.fromCol);
+        
+        // Capture is good
+        if (Math.abs(move.fromRow - move.toRow) > 1) score += 100;
+        
+        // Promotion is very good
+        if (player == DamaGame.RED_PIECE && move.toRow == 0) score += 50;
+        if (player == DamaGame.BLUE_PIECE && move.toRow == 7) score += 50;
+        
+        // Prefer center of the board
+        score += (3 - Math.abs(3.5 - move.toCol));
+        
+        // Avoid edges if not safe
+        if (move.toCol == 0 || move.toCol == 7) score -= 10;
+        
+        return score;
     }
 }

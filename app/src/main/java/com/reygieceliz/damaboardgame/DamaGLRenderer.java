@@ -74,10 +74,7 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
         this.game.setCapturedPieceListener(new DamaGame.CapturedPieceListener() {
             @Override
             public void onPieceCaptured(int row, int col, int piece) {
-                // Only animate captures performed by the AI player
-                if (game.getCurrentPlayer() != animatedPieceType) {
-                    return;
-                }
+                // Animate captures for both AI and player
                 AnimatedPiece anim = new AnimatedPiece();
                 anim.row = row;
                 anim.col = col;
@@ -101,19 +98,19 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
     }
 
     public void animateMove(int fromRow, int fromCol, int toRow, int toCol, int piece) {
-        if (!isPlayerPiece(piece, animatedPieceType)) {
-            return;
-        }
-        AnimatedPiece anim = new AnimatedPiece();
-        anim.fromRow = fromRow;
-        anim.fromCol = fromCol;
-        anim.row = toRow;
-        anim.col = toCol;
-        anim.piece = piece;
-        anim.startTime = System.currentTimeMillis();
-        anim.isMoving = true;
-        synchronized (movingAnimations) {
-            movingAnimations.add(anim);
+        // Only animate movement if it's the AI piece (animatedPieceType)
+        if (isPlayerPiece(piece, animatedPieceType)) {
+            AnimatedPiece anim = new AnimatedPiece();
+            anim.fromRow = fromRow;
+            anim.fromCol = fromCol;
+            anim.row = toRow;
+            anim.col = toCol;
+            anim.piece = piece;
+            anim.startTime = System.currentTimeMillis();
+            anim.isMoving = true;
+            synchronized (movingAnimations) {
+                movingAnimations.add(anim);
+            }
         }
     }
 
