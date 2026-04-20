@@ -15,6 +15,10 @@ import java.util.List;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
+import com.reygieceliz.damaboardgame.model.Circle;
+import com.reygieceliz.damaboardgame.model.Line;
+import com.reygieceliz.damaboardgame.model.Square;
+
 public class DamaGLRenderer implements GLSurfaceView.Renderer {
 
     private final float[] projectionMatrix = new float[16];
@@ -42,6 +46,10 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
 
     private boolean isAnimating = false;
 
+    public static final int ANIM_FLIP_DROP = 0;
+    public static final int ANIM_ROTATE_STAGGERED = 1;
+    private int startAnimationType = ANIM_FLIP_DROP;
+
     private static class AnimatedPiece {
         float row, col;
         float fromRow, fromCol;
@@ -55,13 +63,19 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
     private final List<AnimatedPiece> capturedAnimations = new ArrayList<>();
     private final List<AnimatedPiece> movingAnimations = new ArrayList<>();
 
+    private int animatedPieceType = DamaGame.BLUE_PIECE;
+
+    public void setAnimatedPieceType(int type) {
+        this.animatedPieceType = type;
+    }
+
     public DamaGLRenderer(DamaGame game) {
         this.game = game;
         this.game.setCapturedPieceListener(new DamaGame.CapturedPieceListener() {
             @Override
             public void onPieceCaptured(int row, int col, int piece) {
-                // Only animate captures performed by the Blue player (AI)
-                if (game.getCurrentPlayer() != DamaGame.BLUE_PIECE) {
+                // Only animate captures performed by the AI player
+                if (game.getCurrentPlayer() != animatedPieceType) {
                     return;
                 }
                 AnimatedPiece anim = new AnimatedPiece();
@@ -87,7 +101,7 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
     }
 
     public void animateMove(int fromRow, int fromCol, int toRow, int toCol, int piece) {
-        if (piece == DamaGame.RED_PIECE || piece == DamaGame.RED_DAMA) {
+        if (!isPlayerPiece(piece, animatedPieceType)) {
             return;
         }
         AnimatedPiece anim = new AnimatedPiece();
@@ -103,9 +117,34 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private boolean isPlayerPiece(int piece, int player) {
+        if (player == DamaGame.RED_PIECE) return piece == DamaGame.RED_PIECE || piece == DamaGame.RED_DAMA;
+        if (player == DamaGame.BLUE_PIECE) return piece == DamaGame.BLUE_PIECE || piece == DamaGame.BLUE_DAMA;
+        return false;
+    }
+
+    public void reset() {
+        startTime = -1;
+        isAnimating = false;
+        animationProgress = 0f;
+        synchronized (movingAnimations) {
+            movingAnimations.clear();
+        }
+        synchronized (capturedAnimations) {
+            capturedAnimations.clear();
+        }
+        isDragging = false;
+        selectedRow = -1;
+        selectedCol = -1;
+    }
+
+    private static int animationToggle = 0;
+
     public void startGameAnimation() {
         startTime = System.currentTimeMillis();
         isAnimating = true;
+        // Alternate between animations to ensure variety
+        startAnimationType = (animationToggle++) % 2;
     }
 
     public void handleTouchDown(float x, float y, int width, int height) {
@@ -241,54 +280,81 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
             animationProgress = 1.0f;
         }
 
-        // Split animation into phases:
-        // 0.0 - 0.5: Board Flip
-        // 0.5 - 1.0: Pieces Drop
-        float boardT = Math.min(1.0f, animationProgress * 2.0f);
-        float piecesT = Math.max(0.0f, (animationProgress - 0.5f) * 2.0f);
-
-        // Interpolators
-        float smoothBoardT = boardT * boardT * (3 - 2 * boardT);
-        // Bounce effect for pieces
-        float smoothPiecesT;
-        if (piecesT < 0.6f) {
-            smoothPiecesT = piecesT / 0.6f;
-        } else {
-            // Simple bounce back
-            float t2 = (piecesT - 0.6f) / 0.4f;
-            smoothPiecesT = 1.0f + (float) Math.sin(t2 * Math.PI) * 0.1f * (1.0f - t2);
-        }
-
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
         float cellSize = 2.0f / boardSize;
         float startX = -1.0f;
         float startY = 1.0f;
 
-        // Draw background board with FLIP effect (Rotate along X axis)
+        float rotationAngle;
+        float boardScale;
+        float boardAlpha;
+        boolean isFlip = false;
+
+        if (startAnimationType == ANIM_FLIP_DROP) {
+            float boardT = Math.min(1.0f, animationProgress * 2.0f);
+            float smoothBoardT = boardT * boardT * (3 - 2 * boardT);
+            rotationAngle = (1.0f - smoothBoardT) * -180f;
+            boardScale = smoothBoardT;
+            boardAlpha = boardT;
+            isFlip = true;
+        } else {
+            float boardT = Math.min(1.0f, animationProgress / 0.4f);
+            float smoothBoardT = boardT * boardT * (3 - 2 * boardT);
+            rotationAngle = (1.0f - smoothBoardT) * 360f;
+            boardScale = Math.min(1.0f, boardT * 1.2f);
+            boardAlpha = Math.min(1.0f, boardT * 1.5f);
+            isFlip = false;
+        }
+
+        // Draw background board
         float[] bgMvp = new float[16];
         Matrix.setIdentityM(bgMvp, 0);
-        // Full 360 flip or just 90? Let's do a dramatic 180 flip
-        float rotationAngle = (1.0f - smoothBoardT) * -180f;
-        Matrix.rotateM(bgMvp, 0, rotationAngle, 1.0f, 0.0f, 0.0f);
-        Matrix.scaleM(bgMvp, 0, smoothBoardT, smoothBoardT, 1.0f);
+        if (isFlip) {
+            Matrix.rotateM(bgMvp, 0, rotationAngle, 1.0f, 0.0f, 0.0f);
+        } else {
+            Matrix.rotateM(bgMvp, 0, rotationAngle, 0.0f, 0.0f, 1.0f);
+        }
+        Matrix.scaleM(bgMvp, 0, boardScale, boardScale, 1.0f);
         Matrix.multiplyMM(bgMvp, 0, vPMatrix, 0, bgMvp, 0);
-        square.draw(bgMvp, new float[]{0.3f, 0.3f, 0.3f, boardT});
+        square.draw(bgMvp, new float[]{0.3f, 0.3f, 0.3f, boardAlpha});
 
         for (int row = 0; row < boardSize; row++) {
             for (int col = 0; col < boardSize; col++) {
                 float[] scratch = new float[16];
                 Matrix.setIdentityM(scratch, 0);
                 
-                // Board rotation affects everything initially
-                Matrix.rotateM(scratch, 0, rotationAngle, 1.0f, 0.0f, 0.0f);
+                if (isFlip) {
+                    Matrix.rotateM(scratch, 0, rotationAngle, 1.0f, 0.0f, 0.0f);
+                } else {
+                    Matrix.rotateM(scratch, 0, rotationAngle, 0.0f, 0.0f, 1.0f);
+                }
 
                 int piece = game.getPiece(row, col);
-                float pieceAlpha = piecesT;
-                float dropOffset = (isAnimating) ? (1.0f - Math.min(1.0f, piecesT * 1.2f)) * 1.5f : 0.0f;
+                float pieceAlpha = 1.0f;
+                float pieceScale = 1.0f;
+                float dropOffset = 0.0f;
+
+                if (isAnimating) {
+                    if (startAnimationType == ANIM_FLIP_DROP) {
+                        float piecesT = Math.max(0.0f, (animationProgress - 0.5f) * 2.0f);
+                        pieceAlpha = piecesT;
+                        dropOffset = (1.0f - Math.min(1.0f, piecesT * 1.2f)) * 1.5f;
+                    } else {
+                        float piecesT = Math.max(0.0f, (animationProgress - 0.4f) / 0.6f);
+                        float delay = (row * boardSize + col) / (float)(boardSize * boardSize);
+                        float individualT = Math.max(0.0f, Math.min(1.0f, (piecesT - delay * 0.3f) * 4.0f));
+                        pieceAlpha = individualT;
+                        pieceScale = individualT;
+                        if (individualT > 0.8f && individualT < 1.0f) pieceScale = 1.1f;
+                    }
+                } else if (startTime == -1) {
+                    pieceAlpha = 0.0f;
+                    pieceScale = 0.0f;
+                }
 
                 Matrix.translateM(scratch, 0, startX + col * cellSize + cellSize / 2, startY - row * cellSize - cellSize / 2 + dropOffset, 0);
-                Matrix.scaleM(scratch, 0, cellSize / 2 * smoothBoardT, cellSize / 2 * smoothBoardT, 1);
+                Matrix.scaleM(scratch, 0, cellSize / 2 * boardScale * pieceScale, cellSize / 2 * boardScale * pieceScale, 1);
                 
                 float[] mvp = new float[16];
                 Matrix.multiplyMM(mvp, 0, vPMatrix, 0, scratch, 0);
@@ -297,11 +363,11 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
                     // Draw diagonal lines (X) in the dark square
                     float[] lineMvp = new float[16];
                     System.arraycopy(mvp, 0, lineMvp, 0, 16);
-                    line.draw(lineMvp, new float[]{0.6f, 0.6f, 0.6f, boardT});
+                    line.draw(lineMvp, new float[]{0.6f, 0.6f, 0.6f, boardAlpha * pieceAlpha});
 
                     System.arraycopy(mvp, 0, lineMvp, 0, 16);
                     Matrix.rotateM(lineMvp, 0, 90, 0, 0, 1);
-                    line.draw(lineMvp, new float[]{0.6f, 0.6f, 0.6f, boardT});
+                    line.draw(lineMvp, new float[]{0.6f, 0.6f, 0.6f, boardAlpha * pieceAlpha});
                 }
 
         // Draw pieces based on game state
@@ -437,155 +503,6 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
         System.arraycopy(mvp, 0, pieceMvp, 0, 16);
         Matrix.scaleM(pieceMvp, 0, 0.8f, 0.8f, 1);
         circle.draw(pieceMvp, color);
-    }
-
-    static class Square {
-        private final String vertexShaderCode =
-                "uniform mat4 uMVPMatrix;" +
-                "attribute vec4 vPosition;" +
-                "void main() {" +
-                "  gl_Position = uMVPMatrix * vPosition;" +
-                "}";
-
-        private final String fragmentShaderCode =
-                "precision mediump float;" +
-                "uniform vec4 vColor;" +
-                "void main() {" +
-                "  gl_FragColor = vColor;" +
-                "}";
-
-        private final FloatBuffer vertexBuffer;
-        private final int program;
-
-        static final float coords[] = {
-                -1.0f,  1.0f, 0.0f,
-                -1.0f, -1.0f, 0.0f,
-                 1.0f, -1.0f, 0.0f,
-                 1.0f,  1.0f, 0.0f };
-
-        public Square() {
-            ByteBuffer bb = ByteBuffer.allocateDirect(coords.length * 4);
-            bb.order(ByteOrder.nativeOrder());
-            vertexBuffer = bb.asFloatBuffer();
-            vertexBuffer.put(coords);
-            vertexBuffer.position(0);
-
-            int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, vertexShaderCode);
-            int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderCode);
-
-            program = GLES20.glCreateProgram();
-            GLES20.glAttachShader(program, vertexShader);
-            GLES20.glAttachShader(program, fragmentShader);
-            GLES20.glLinkProgram(program);
-        }
-
-        public void draw(float[] mvpMatrix, float[] color) {
-            GLES20.glUseProgram(program);
-            int positionHandle = GLES20.glGetAttribLocation(program, "vPosition");
-            GLES20.glEnableVertexAttribArray(positionHandle);
-            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
-
-            int colorHandle = GLES20.glGetUniformLocation(program, "vColor");
-            GLES20.glUniform4fv(colorHandle, 1, color, 0);
-
-            int mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix");
-            GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0);
-
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4);
-            GLES20.glDisableVertexAttribArray(positionHandle);
-        }
-    }
-
-    static class Circle {
-        private final FloatBuffer vertexBuffer;
-        private final int program;
-        private final int vertexCount = 40;
-
-        public Circle() {
-            float[] coords = new float[vertexCount * 3];
-            for (int i = 0; i < vertexCount; i++) {
-                double angle = 2 * Math.PI * i / (vertexCount - 1);
-                coords[i * 3] = (float) Math.cos(angle);
-                coords[i * 3 + 1] = (float) Math.sin(angle);
-                coords[i * 3 + 2] = 0.0f;
-            }
-
-            ByteBuffer bb = ByteBuffer.allocateDirect(coords.length * 4);
-            bb.order(ByteOrder.nativeOrder());
-            vertexBuffer = bb.asFloatBuffer();
-            vertexBuffer.put(coords);
-            vertexBuffer.position(0);
-
-            int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, 
-                "uniform mat4 uMVPMatrix; attribute vec4 vPosition; void main() { gl_Position = uMVPMatrix * vPosition; }");
-            int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, 
-                "precision mediump float; uniform vec4 vColor; void main() { gl_FragColor = vColor; }");
-
-            program = GLES20.glCreateProgram();
-            GLES20.glAttachShader(program, vertexShader);
-            GLES20.glAttachShader(program, fragmentShader);
-            GLES20.glLinkProgram(program);
-        }
-
-        public void draw(float[] mvpMatrix, float[] color) {
-            GLES20.glUseProgram(program);
-            int positionHandle = GLES20.glGetAttribLocation(program, "vPosition");
-            GLES20.glEnableVertexAttribArray(positionHandle);
-            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
-
-            int colorHandle = GLES20.glGetUniformLocation(program, "vColor");
-            GLES20.glUniform4fv(colorHandle, 1, color, 0);
-
-            int mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix");
-            GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0);
-
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, vertexCount);
-            GLES20.glDisableVertexAttribArray(positionHandle);
-        }
-    }
-
-    static class Line {
-        private final FloatBuffer vertexBuffer;
-        private final int program;
-
-        public Line() {
-            float[] coords = {
-                    -1.0f, -1.0f, 0.0f,
-                    1.0f,  1.0f, 0.0f
-            };
-            ByteBuffer bb = ByteBuffer.allocateDirect(coords.length * 4);
-            bb.order(ByteOrder.nativeOrder());
-            vertexBuffer = bb.asFloatBuffer();
-            vertexBuffer.put(coords);
-            vertexBuffer.position(0);
-
-            int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER,
-                    "uniform mat4 uMVPMatrix; attribute vec4 vPosition; void main() { gl_Position = uMVPMatrix * vPosition; }");
-            int fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER,
-                    "precision mediump float; uniform vec4 vColor; void main() { gl_FragColor = vColor; }");
-
-            program = GLES20.glCreateProgram();
-            GLES20.glAttachShader(program, vertexShader);
-            GLES20.glAttachShader(program, fragmentShader);
-            GLES20.glLinkProgram(program);
-        }
-
-        public void draw(float[] mvpMatrix, float[] color) {
-            GLES20.glUseProgram(program);
-            int positionHandle = GLES20.glGetAttribLocation(program, "vPosition");
-            GLES20.glEnableVertexAttribArray(positionHandle);
-            GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
-
-            int colorHandle = GLES20.glGetUniformLocation(program, "vColor");
-            GLES20.glUniform4fv(colorHandle, 1, color, 0);
-
-            int mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix");
-            GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0);
-
-            GLES20.glLineWidth(3.0f);
-            GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2);
-            GLES20.glDisableVertexAttribArray(positionHandle);
-        }
     }
 
     public static int loadShader(int type, String shaderCode) {

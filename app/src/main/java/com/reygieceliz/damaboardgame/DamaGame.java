@@ -17,9 +17,11 @@ public class DamaGame {
     private int forcedPieceRow = -1;
     private int forcedPieceCol = -1;
 
+    private int bottomPiece = RED_PIECE;
+
     public DamaGame() {
         board = new int[boardSize][boardSize];
-        resetBoard();
+        resetBoard(RED_PIECE);
     }
 
     private CapturedPieceListener capturedPieceListener;
@@ -43,19 +45,35 @@ public class DamaGame {
     }
 
     public void resetBoard() {
+        resetBoard(bottomPiece);
+    }
+
+    public void resetBoard(int playerPiece) {
+        this.bottomPiece = playerPiece;
+        int topPiece = (bottomPiece == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
+        
         for (int r = 0; r < boardSize; r++) {
             for (int c = 0; c < boardSize; c++) {
                 board[r][c] = EMPTY;
                 if ((r + c) % 2 != 0) {
-                    if (r < 3) board[r][c] = BLUE_PIECE;
-                    else if (r > 4) board[r][c] = RED_PIECE;
+                    if (r < 3) board[r][c] = topPiece;
+                    else if (r > 4) board[r][c] = bottomPiece;
                 }
             }
         }
-        currentPlayer = RED_PIECE;
+        currentPlayer = RED_PIECE; // Red always starts in Dama
         forcedPieceRow = -1;
         forcedPieceCol = -1;
         checkIfMustCapture();
+    }
+
+    private boolean isBottomPiece(int piece) {
+        return isPlayerPiece(piece, bottomPiece);
+    }
+
+    private boolean isTopPiece(int piece) {
+        int topPiece = (bottomPiece == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
+        return isPlayerPiece(piece, topPiece);
     }
 
     public int getPiece(int row, int col) {
@@ -89,8 +107,8 @@ public class DamaGame {
                 if (mustCapture) return false; // If there's a capture available, you must take it
                 
                 // Normal pieces move forward
-                if (piece == RED_PIECE && rowDiff > 0) return false; // Red moves up (negative rowDiff)
-                if (piece == BLUE_PIECE && rowDiff < 0) return false; // Blue moves down (positive rowDiff)
+                if (isBottomPiece(piece) && rowDiff > 0) return false; // Bottom moves up (negative rowDiff)
+                if (isTopPiece(piece) && rowDiff < 0) return false;    // Top moves down (positive rowDiff)
 
                 executeMove(fromRow, fromCol, toRow, toCol);
                 return true;
@@ -185,12 +203,14 @@ public class DamaGame {
     }
 
     private boolean promoteIfNecessary(int row, int col) {
-        if (board[row][col] == RED_PIECE && row == 0) {
-            board[row][col] = RED_DAMA;
+        int piece = board[row][col];
+        if (isBottomPiece(piece) && row == 0) {
+            board[row][col] = (bottomPiece == RED_PIECE) ? RED_DAMA : BLUE_DAMA;
             return true;
         }
-        if (board[row][col] == BLUE_PIECE && row == boardSize - 1) {
-            board[row][col] = BLUE_DAMA;
+        if (isTopPiece(piece) && row == boardSize - 1) {
+            int topPiece = (bottomPiece == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
+            board[row][col] = (topPiece == RED_PIECE) ? RED_DAMA : BLUE_DAMA;
             return true;
         }
         return false;
@@ -266,8 +286,8 @@ public class DamaGame {
         List<Move> moves = new ArrayList<>();
         int piece = board[r][c];
         int[][] dirs;
-        if (piece == RED_PIECE) dirs = new int[][]{{-1, -1}, {-1, 1}};
-        else if (piece == BLUE_PIECE) dirs = new int[][]{{1, -1}, {1, 1}};
+        if (isBottomPiece(piece) && piece != RED_DAMA && piece != BLUE_DAMA) dirs = new int[][]{{-1, -1}, {-1, 1}};
+        else if (isTopPiece(piece) && piece != RED_DAMA && piece != BLUE_DAMA) dirs = new int[][]{{1, -1}, {1, 1}};
         else dirs = new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
         for (int[] d : dirs) {
@@ -370,8 +390,8 @@ public class DamaGame {
         
         int piece = board[r][c];
         int[][] dirs;
-        if (piece == RED_PIECE) dirs = new int[][]{{-1, -1}, {-1, 1}};
-        else if (piece == BLUE_PIECE) dirs = new int[][]{{1, -1}, {1, 1}};
+        if (isBottomPiece(piece) && piece != RED_DAMA && piece != BLUE_DAMA) dirs = new int[][]{{-1, -1}, {-1, 1}};
+        else if (isTopPiece(piece) && piece != RED_DAMA && piece != BLUE_DAMA) dirs = new int[][]{{1, -1}, {1, 1}};
         else dirs = new int[][]{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
         for (int[] d : dirs) {

@@ -13,6 +13,8 @@ import androidx.core.view.ViewCompat;
 
 public class MainActivity extends AppCompatActivity {
 
+    private int aiPiece = DamaGame.BLUE_PIECE;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -34,7 +36,15 @@ public class MainActivity extends AppCompatActivity {
         });
 
         View startScreen = findViewById(R.id.startScreen);
+        View selectionScreen = findViewById(R.id.selectionScreen);
+        View btnSelectRed = findViewById(R.id.btnSelectRed);
+        View btnSelectBlue = findViewById(R.id.btnSelectBlue);
+
         DamaView damaView = findViewById(R.id.damaView);
+        View gameControls = findViewById(R.id.gameControls);
+        View gameTitle = findViewById(R.id.gameTitle);
+        Button btnGameRestart = findViewById(R.id.btnGameRestart);
+        Button btnGameQuit = findViewById(R.id.btnGameQuit);
         Button btnStart = findViewById(R.id.btnStart);
         DamaGLRenderer renderer = damaView.getRenderer();
 
@@ -77,19 +87,24 @@ public class MainActivity extends AppCompatActivity {
                     .setDuration(300)
                     .withEndAction(() -> {
                         winnerLayout.setVisibility(View.GONE);
-                        damaView.restartGame();
+                        damaView.setVisibility(View.GONE);
+                        gameControls.setVisibility(View.GONE);
+                        gameTitle.setVisibility(View.GONE);
+                        damaView.reset();
+                        startScreen.setVisibility(View.VISIBLE);
+                        startScreen.setAlpha(1f);
                     })
                     .start();
         });
 
         damaView.getGame().setTurnChangeListener(currentPlayer -> {
-            if (currentPlayer == DamaGame.BLUE_PIECE) {
+            if (currentPlayer == aiPiece) {
                 scheduleAIMove(damaView);
             }
         });
 
         renderer.setAnimationFinishedListener(() -> {
-            if (damaView.getGame().getCurrentPlayer() == DamaGame.BLUE_PIECE) {
+            if (damaView.getGame().getCurrentPlayer() == aiPiece) {
                 scheduleAIMove(damaView);
             }
         });
@@ -100,27 +115,79 @@ public class MainActivity extends AppCompatActivity {
                     .setDuration(500)
                     .withEndAction(() -> {
                         startScreen.setVisibility(View.GONE);
-                        damaView.setVisibility(View.VISIBLE);
-                        damaView.setAlpha(0f);
-                        damaView.animate()
-                                .alpha(1f)
-                                .setDuration(500)
-                                .withEndAction(() -> {
-                                    damaView.startGame();
-                                })
-                                .start();
+                        selectionScreen.setVisibility(View.VISIBLE);
+                        selectionScreen.setAlpha(0f);
+                        selectionScreen.animate().alpha(1f).setDuration(500).start();
                     })
                     .start();
         });
+
+        btnSelectRed.setOnClickListener(v -> {
+            aiPiece = DamaGame.BLUE_PIECE;
+            startGame(damaView, selectionScreen, gameControls, gameTitle);
+        });
+
+        btnSelectBlue.setOnClickListener(v -> {
+            aiPiece = DamaGame.RED_PIECE;
+            startGame(damaView, selectionScreen, gameControls, gameTitle);
+        });
+
+        btnGameRestart.setOnClickListener(v -> {
+            damaView.setVisibility(View.GONE);
+            gameControls.setVisibility(View.GONE);
+            gameTitle.setVisibility(View.GONE);
+            damaView.reset();
+            selectionScreen.setVisibility(View.VISIBLE);
+            selectionScreen.setAlpha(1f);
+        });
+
+        btnGameQuit.setOnClickListener(v -> {
+            damaView.setVisibility(View.GONE);
+            gameControls.setVisibility(View.GONE);
+            gameTitle.setVisibility(View.GONE);
+            damaView.reset();
+            startScreen.setVisibility(View.VISIBLE);
+            startScreen.setAlpha(1f);
+        });
+    }
+
+    private void startGame(DamaView damaView, View selectionScreen, View gameControls, View gameTitle) {
+        // Set which piece should be animated (the AI)
+        damaView.getRenderer().setAnimatedPieceType(aiPiece);
+        damaView.reset();
+        
+        selectionScreen.animate()
+                .alpha(0f)
+                .setDuration(500)
+                .withEndAction(() -> {
+                    selectionScreen.setVisibility(View.GONE);
+                    damaView.setVisibility(View.VISIBLE);
+                    gameControls.setVisibility(View.VISIBLE);
+                    gameTitle.setVisibility(View.VISIBLE);
+                    damaView.setAlpha(0f);
+                    gameTitle.setAlpha(0f);
+                    int playerPiece = (aiPiece == DamaGame.RED_PIECE) ? DamaGame.BLUE_PIECE : DamaGame.RED_PIECE;
+                    damaView.getGame().resetBoard(playerPiece); // Ensure fresh board
+                    
+                    gameTitle.animate().alpha(1f).setDuration(500).start();
+                    damaView.animate()
+                            .alpha(1f)
+                            .setDuration(500)
+                            .withEndAction(() -> {
+                                damaView.startGame();
+                            })
+                            .start();
+                })
+                .start();
     }
 
     private void scheduleAIMove(DamaView damaView) {
         if (damaView.getRenderer().isAnimationRunning()) return;
         damaView.postDelayed(() -> {
-            if (damaView.getGame().getCurrentPlayer() != DamaGame.BLUE_PIECE) return;
+            if (damaView.getGame().getCurrentPlayer() != aiPiece) return;
             if (damaView.getRenderer().isAnimationRunning()) return;
 
-            java.util.List<DamaGame.Move> moves = damaView.getGame().getAllValidMoves(DamaGame.BLUE_PIECE);
+            java.util.List<DamaGame.Move> moves = damaView.getGame().getAllValidMoves(aiPiece);
             if (!moves.isEmpty()) {
                 DamaGame.Move move = moves.get((int) (Math.random() * moves.size()));
                 damaView.getGame().movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);

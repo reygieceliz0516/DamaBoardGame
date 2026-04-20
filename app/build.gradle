@@ -4,15 +4,11 @@ plugins {
 
 android {
     namespace 'com.reygieceliz.damaboardgame'
-    compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
-    }
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.reygieceliz.damaboardgame"
-        minSdk 35
+        minSdk 34
         targetSdk 36
         versionCode 1
         versionName "1.0"

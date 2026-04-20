@@ -42,7 +42,12 @@ public class DamaView extends GLSurfaceView {
         renderer.startGameAnimation();
     }
 
+    public void reset() {
+        renderer.reset();
+    }
+
     public void restartGame() {
+        reset();
         game.resetBoard();
         renderer.startGameAnimation();
     }
