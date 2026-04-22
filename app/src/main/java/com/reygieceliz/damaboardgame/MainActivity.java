@@ -13,6 +13,9 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.ViewCompat;
 
+import android.media.SoundPool;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -25,6 +28,14 @@ public class MainActivity extends AppCompatActivity {
     public enum Difficulty { EASY, NORMAL, HARD }
     private int aiPiece = DamaGame.BLUE_PIECE;
     private Difficulty difficulty = Difficulty.NORMAL;
+    private MediaPlayer mediaPlayer;
+    private MediaPlayer nextMediaPlayer;
+    private int musicResId;
+    private SoundPool soundPool;
+    private int moveSoundId;
+    private int captureSoundId;
+    private int winSoundId;
+    private int lostSoundId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,8 +86,13 @@ public class MainActivity extends AppCompatActivity {
 
         damaView.getGame().setGameOverListener(winner -> {
             runOnUiThread(() -> {
-                String winColor = (winner == DamaGame.RED_PIECE) ? "RED" : "BLUE";
-                winnerText.setText(winColor + " WINS!");
+                if (winner == aiPiece) {
+                    playSound(lostSoundId);
+                    winnerText.setText("YOU LOST");
+                } else {
+                    playSound(winSoundId);
+                    winnerText.setText("YOU WIN");
+                }
                 winnerText.setTextColor((winner == DamaGame.RED_PIECE) ? 0xFFFF5555 : 0xFF5588FF);
 
                 winnerLayout.setVisibility(View.VISIBLE);
@@ -113,6 +129,8 @@ public class MainActivity extends AppCompatActivity {
                         damaView.reset();
                         startScreen.setVisibility(View.VISIBLE);
                         startScreen.setAlpha(1f);
+                        // Resume music
+                        resumeMusic();
                     })
                     .start();
         });
@@ -121,6 +139,14 @@ public class MainActivity extends AppCompatActivity {
             if (currentPlayer == aiPiece) {
                 scheduleAIMove(damaView);
             }
+        });
+
+        damaView.getGame().setMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
+            playSound(moveSoundId);
+        });
+
+        damaView.getGame().setCapturedPieceListener((row, col, piece) -> {
+            playSound(captureSoundId);
         });
 
         renderer.setAnimationFinishedListener(() -> {
@@ -172,6 +198,8 @@ public class MainActivity extends AppCompatActivity {
             damaView.reset();
             difficultyScreen.setVisibility(View.VISIBLE);
             difficultyScreen.setAlpha(1f);
+            // Resume music
+            resumeMusic();
         });
 
         btnGameQuit.setOnClickListener(v -> {
@@ -181,10 +209,100 @@ public class MainActivity extends AppCompatActivity {
             damaView.reset();
             startScreen.setVisibility(View.VISIBLE);
             startScreen.setAlpha(1f);
+            // Resume music
+            resumeMusic();
+        });
+
+        // Initialize Background Music
+        initBackgroundMusic();
+        initSoundPool();
+    }
+
+    private void initSoundPool() {
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        soundPool = new SoundPool.Builder()
+                .setMaxStreams(5)
+                .setAudioAttributes(audioAttributes)
+                .build();
+        
+        moveSoundId = soundPool.load(this, R.raw.move, 1);
+        captureSoundId = soundPool.load(this, R.raw.capture, 1);
+        winSoundId = soundPool.load(this, R.raw.win, 1);
+        lostSoundId = soundPool.load(this, R.raw.lost, 1);
+    }
+
+    private void playSound(int soundId) {
+        if (soundId != 0) {
+            soundPool.play(soundId, 1f, 1f, 0, 0, 1f);
+        }
+    }
+
+    private void initBackgroundMusic() {
+        try {
+            musicResId = getResources().getIdentifier("bg_music", "raw", getPackageName());
+            if (musicResId != 0) {
+                mediaPlayer = MediaPlayer.create(this, musicResId);
+                mediaPlayer.setVolume(0.5f, 0.5f);
+                mediaPlayer.start();
+                setupNextPlayer();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void setupNextPlayer() {
+        if (musicResId == 0) return;
+        nextMediaPlayer = MediaPlayer.create(this, musicResId);
+        nextMediaPlayer.setVolume(0.5f, 0.5f);
+        mediaPlayer.setNextMediaPlayer(nextMediaPlayer);
+        mediaPlayer.setOnCompletionListener(mp -> {
+            mp.release();
+            mediaPlayer = nextMediaPlayer;
+            setupNextPlayer();
         });
     }
 
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mediaPlayer != null && mediaPlayer.isPlaying()) {
+            mediaPlayer.pause();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mediaPlayer != null) {
+            mediaPlayer.start();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (mediaPlayer != null) {
+            mediaPlayer.release();
+            mediaPlayer = null;
+        }
+        if (nextMediaPlayer != null) {
+            nextMediaPlayer.release();
+            nextMediaPlayer = null;
+        }
+        if (soundPool != null) {
+            soundPool.release();
+            soundPool = null;
+        }
+    }
+
     private void startGame(DamaView damaView, View selectionScreen, View gameControls, View gameTitle) {
+        // Fade out music when game starts
+        fadeOutMusic();
+        
         // Set which piece should be animated (the AI)
         damaView.getRenderer().setAnimatedPieceType(aiPiece);
         damaView.reset();
@@ -338,6 +456,12 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private int evaluateMoveHeuristic(DamaGame game, DamaGame.Move move, int player) {
+        DamaGame simGame = game.copy();
+        simGame.movePiece(move.fromRow, move.fromCol, move.toRow, move.toCol);
+        return evaluateBoard(simGame, player);
+    }
+
     private int evaluateBoard(DamaGame game, int aiColor) {
         int score = 0;
         int aiPiecesCount = 0;
@@ -387,15 +511,63 @@ public class MainActivity extends AppCompatActivity {
         return score;
     }
 
-    private int evaluateMoveHeuristic(DamaGame game, DamaGame.Move move, int player) {
-        int score = 0;
-        // Immediate capture bonus
-        if (Math.abs(move.fromRow - move.toRow) > 1) score += 100;
+    private void fadeOutMusic() {
+        if (mediaPlayer == null || !mediaPlayer.isPlaying()) return;
+        final float fadeDuration = 1000f; // 1 second fade
+        final float fadeInterval = 50f;
+        final float currentVol = 0.5f; // Assuming 0.5f is the normal volume
+        final float volumeStep = currentVol / (fadeDuration / fadeInterval);
+
+        final android.os.Handler handler = new android.os.Handler();
+        handler.post(new Runnable() {
+            float currentVolume = currentVol;
+            @Override
+            public void run() {
+                currentVolume -= volumeStep;
+                if (currentVolume <= 0) {
+                    if (mediaPlayer != null) {
+                        mediaPlayer.pause();
+                        mediaPlayer.setVolume(0f, 0f);
+                    }
+                } else {
+                    if (mediaPlayer != null) {
+                        mediaPlayer.setVolume(currentVolume, currentVolume);
+                        handler.postDelayed(this, (long) fadeInterval);
+                    }
+                }
+            }
+        });
+    }
+
+    private void resumeMusic() {
+        if (mediaPlayer == null) return;
         
-        // Promotion bonus
-        if (player == DamaGame.RED_PIECE && move.toRow == 0) score += 50;
-        if (player == DamaGame.BLUE_PIECE && move.toRow == 7) score += 50;
-        
-        return score;
+        final float fadeDuration = 1000f; // 1 second fade
+        final float fadeInterval = 50f;
+        final float volumeStep = 0.5f / (fadeDuration / fadeInterval);
+
+        if (!mediaPlayer.isPlaying()) {
+            mediaPlayer.setVolume(0f, 0f);
+            mediaPlayer.start();
+        }
+
+        final android.os.Handler handler = new android.os.Handler();
+        handler.post(new Runnable() {
+            float currentVolume = 0f;
+            @Override
+            public void run() {
+                currentVolume += volumeStep;
+                if (currentVolume >= 0.5f) {
+                    if (mediaPlayer != null) {
+                        mediaPlayer.setVolume(0.5f, 0.5f);
+                    }
+                } else {
+                    if (mediaPlayer != null) {
+                        mediaPlayer.setVolume(currentVolume, currentVolume);
+                        handler.postDelayed(this, (long) fadeInterval);
+                    }
+                }
+            }
+        });
     }
 }
