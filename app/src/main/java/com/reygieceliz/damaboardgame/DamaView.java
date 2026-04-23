@@ -29,7 +29,7 @@ public class DamaView extends GLSurfaceView {
         setRenderer(renderer);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         
-        game.setMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
+        game.addMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
             renderer.animateMove(fromRow, fromCol, toRow, toCol, piece);
         });
     }

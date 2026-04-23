@@ -84,7 +84,7 @@ public class MainActivity extends AppCompatActivity {
             else if (checkedId == R.id.radioHard) difficulty = Difficulty.HARD;
         });
 
-        damaView.getGame().setGameOverListener(winner -> {
+        damaView.getGame().addGameOverListener(winner -> {
             runOnUiThread(() -> {
                 if (winner == aiPiece) {
                     playSound(lostSoundId);
@@ -135,17 +135,17 @@ public class MainActivity extends AppCompatActivity {
                     .start();
         });
 
-        damaView.getGame().setTurnChangeListener(currentPlayer -> {
+        damaView.getGame().addTurnChangeListener(currentPlayer -> {
             if (currentPlayer == aiPiece) {
                 scheduleAIMove(damaView);
             }
         });
 
-        damaView.getGame().setMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
+        damaView.getGame().addMoveListener((fromRow, fromCol, toRow, toCol, piece) -> {
             playSound(moveSoundId);
         });
 
-        damaView.getGame().setCapturedPieceListener((row, col, piece) -> {
+        damaView.getGame().addCapturedPieceListener((row, col, piece) -> {
             playSound(captureSoundId);
         });
 

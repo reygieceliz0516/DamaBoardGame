@@ -24,9 +24,8 @@ public class DamaGame {
         resetBoard(RED_PIECE);
     }
 
-    private CapturedPieceListener capturedPieceListener;
-
-    private GameOverListener gameOverListener;
+    private final List<CapturedPieceListener> capturedPieceListeners = new ArrayList<>();
+    private final List<GameOverListener> gameOverListeners = new ArrayList<>();
 
     public interface CapturedPieceListener {
         void onPieceCaptured(int row, int col, int piece);
@@ -36,12 +35,22 @@ public class DamaGame {
         void onGameOver(int winner);
     }
 
+    public void addCapturedPieceListener(CapturedPieceListener listener) {
+        this.capturedPieceListeners.add(listener);
+    }
+
     public void setCapturedPieceListener(CapturedPieceListener listener) {
-        this.capturedPieceListener = listener;
+        this.capturedPieceListeners.clear();
+        this.capturedPieceListeners.add(listener);
+    }
+
+    public void addGameOverListener(GameOverListener listener) {
+        this.gameOverListeners.add(listener);
     }
 
     public void setGameOverListener(GameOverListener listener) {
-        this.gameOverListener = listener;
+        this.gameOverListeners.clear();
+        this.gameOverListeners.add(listener);
     }
 
     public void resetBoard() {
@@ -176,8 +185,8 @@ public class DamaGame {
 
     private void executeMove(int fromRow, int fromCol, int toRow, int toCol) {
         int piece = board[fromRow][fromCol];
-        if (moveListener != null) {
-            moveListener.onMove(fromRow, fromCol, toRow, toCol, piece);
+        for (MoveListener listener : moveListeners) {
+            listener.onMove(fromRow, fromCol, toRow, toCol, piece);
         }
         board[toRow][toCol] = piece;
         board[fromRow][fromCol] = EMPTY;
@@ -189,16 +198,16 @@ public class DamaGame {
 
     private void executeCapture(int fromRow, int fromCol, int toRow, int toCol, int capRow, int capCol) {
         int piece = board[fromRow][fromCol];
-        if (moveListener != null) {
-            moveListener.onMove(fromRow, fromCol, toRow, toCol, piece);
+        for (MoveListener listener : moveListeners) {
+            listener.onMove(fromRow, fromCol, toRow, toCol, piece);
         }
         int capturedPiece = board[capRow][capCol];
         board[toRow][toCol] = piece;
         board[fromRow][fromCol] = EMPTY;
         board[capRow][capCol] = EMPTY;
         
-        if (capturedPieceListener != null) {
-            capturedPieceListener.onPieceCaptured(capRow, capCol, capturedPiece);
+        for (CapturedPieceListener listener : capturedPieceListeners) {
+            listener.onPieceCaptured(capRow, capCol, capturedPiece);
         }
 
         boolean promoted = promoteIfNecessary(toRow, toCol);
@@ -209,8 +218,8 @@ public class DamaGame {
             forcedPieceRow = toRow;
             forcedPieceCol = toCol;
             // Notify that it's still the same player's turn but a move happened
-            if (turnChangeListener != null) {
-                turnChangeListener.onTurnChanged(currentPlayer);
+            for (TurnChangeListener listener : turnChangeListeners) {
+                listener.onTurnChanged(currentPlayer);
             }
         } else {
             forcedPieceRow = -1;
@@ -241,23 +250,33 @@ public class DamaGame {
         void onMove(int fromRow, int fromCol, int toRow, int toCol, int piece);
     }
 
-    private TurnChangeListener turnChangeListener;
-    private MoveListener moveListener;
+    private final List<TurnChangeListener> turnChangeListeners = new ArrayList<>();
+    private final List<MoveListener> moveListeners = new ArrayList<>();
+
+    public void addTurnChangeListener(TurnChangeListener listener) {
+        this.turnChangeListeners.add(listener);
+    }
 
     public void setTurnChangeListener(TurnChangeListener listener) {
-        this.turnChangeListener = listener;
+        this.turnChangeListeners.clear();
+        this.turnChangeListeners.add(listener);
+    }
+
+    public void addMoveListener(MoveListener listener) {
+        this.moveListeners.add(listener);
     }
 
     public void setMoveListener(MoveListener listener) {
-        this.moveListener = listener;
+        this.moveListeners.clear();
+        this.moveListeners.add(listener);
     }
 
     private void switchTurn() {
         currentPlayer = (currentPlayer == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
         checkIfMustCapture();
         checkGameOver();
-        if (turnChangeListener != null) {
-            turnChangeListener.onTurnChanged(currentPlayer);
+        for (TurnChangeListener listener : turnChangeListeners) {
+            listener.onTurnChanged(currentPlayer);
         }
     }
 
@@ -396,8 +415,8 @@ public class DamaGame {
 
         if (!canMove) {
             int winner = (currentPlayer == RED_PIECE) ? BLUE_PIECE : RED_PIECE;
-            if (gameOverListener != null) {
-                gameOverListener.onGameOver(winner);
+            for (GameOverListener listener : gameOverListeners) {
+                listener.onGameOver(winner);
             }
         }
     }

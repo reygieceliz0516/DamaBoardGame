@@ -71,7 +71,7 @@ public class DamaGLRenderer implements GLSurfaceView.Renderer {
 
     public DamaGLRenderer(DamaGame game) {
         this.game = game;
-        this.game.setCapturedPieceListener(new DamaGame.CapturedPieceListener() {
+        this.game.addCapturedPieceListener(new DamaGame.CapturedPieceListener() {
             @Override
             public void onPieceCaptured(int row, int col, int piece) {
                 // Animate captures for both AI and player
